@@ -36,6 +36,30 @@ Claude starts in your home folder by default. To use a project folder,
 run `export RHUMBLINE_WORKDIR="$HOME/path/to/project"` before installing
 or updating. This sets the working directory for every client.
 
+### Install with Home Manager
+
+If you manage your account with Nix, skip the shell installer. Add
+`rhumbline.url = "github:kamysh/rhumbline";` to your flake inputs and
+include `rhumbline` in the arguments to `outputs`. Add these entries to
+your Home Manager `modules` list (or `home-manager.sharedModules` on nix-darwin).
+
+```nix
+rhumbline.homeModules.default
+({ pkgs, ... }: {
+  services.rhumbline = {
+    enable = true;
+    claudePackage = pkgs.claude-code;
+    # workingDirectory = "/absolute/path/to/project";
+    # settings.max_workers = 4;
+  };
+})
+```
+
+Use a package set that permits Claude Code's unfree license. Apply your
+configuration and run the connection check above. Home Manager manages
+the service and binary. To uninstall, remove the entries and rebuild.
+On macOS the Home Manager agent label is `org.nix-community.home.rhumbline`.
+
 ### Manage the service
 
 On Linux, run these commands individually as needed.

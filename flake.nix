@@ -6,7 +6,7 @@
   # Last NixOS release with Intel macOS packages.
   inputs.intel-darwin.url = "github:NixOS/nixpkgs/90465a9eff07498f9617c2a97f2a048a421ea0e7";
 
-  outputs = { nixpkgs, intel-darwin, ... }:
+  outputs = { self, nixpkgs, intel-darwin, ... }:
     let
       eachSystem = nixpkgs.lib.genAttrs [
         "x86_64-linux"
@@ -82,6 +82,7 @@
           meta.license = pkgs.lib.licenses.mit;
         };
     in {
+      homeModules.default = import ./home-module.nix self;
       packages = forAll (pkgs: {
         default = package pkgs false;
         static = package pkgs true;
