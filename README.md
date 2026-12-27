@@ -5,15 +5,79 @@ Use `POST /v1/messages` for Anthropic clients such as Emacs gptel. The
 client supplies history and runs its own tools. Use `POST /turn` for a
 Claude Code session with CLI-managed tools and history.
 
-## Emacs with gptel
+## Install as a service
 
-After signing in to Claude Code, run this from the checkout and leave it
-running in a terminal.
+Rhumbline runs in the background under your account and starts automatically
+when you log in. It supports Linux with systemd (x86-64 or ARM64) and
+Apple Silicon macOS (launchd).
+
+1. Install [Claude Code](https://claude.com/product/claude-code). Run `claude`
+   in a terminal, sign in, then exit Claude Code.
+2. Run this command as your regular user, without `sudo`.
+
+   ```sh
+   curl -fsSL https://github.com/kamysh/rhumbline/releases/latest/download/install.sh | sh
+   ```
+
+   The [installer](install.sh) verifies the download against the release
+   checksum, installs `~/.local/bin/rhumbline` and starts the service.
+   You can close the terminal. Run the command again to update.
+
+3. Check the connection without sending a prompt to Claude.
+
+   ```sh
+   curl --unix-socket "$HOME/.local/run/rhumbline/agent.sock" http://localhost/v1/cache/stats
+   ```
+
+   You should see JSON with cache statistics. By default only your account
+   can connect, and Rhumbline opens no TCP port.
+
+Claude starts in your home folder by default. To use a project folder,
+run `export RHUMBLINE_WORKDIR="$HOME/path/to/project"` before installing
+or updating. This sets the working directory for every client.
+
+### Manage the service
+
+On Linux, run these commands individually as needed.
 
 ```sh
-nix build
-./result/bin/rhumbline
+systemctl --user status rhumbline
+journalctl --user -u rhumbline -n 50
+systemctl --user restart rhumbline
+systemctl --user stop rhumbline
 ```
+
+On macOS, use the corresponding commands below. The last command unloads
+the service until your next login. Run the installer again to start it sooner.
+
+```sh
+launchctl print "gui/$(id -u)/com.github.kamysh.rhumbline"
+tail -n 50 "$HOME/Library/Logs/rhumbline.log"
+launchctl kill SIGTERM "gui/$(id -u)/com.github.kamysh.rhumbline"
+launchctl bootout "gui/$(id -u)/com.github.kamysh.rhumbline"
+```
+
+<details>
+<summary>Uninstall Rhumbline and keep your configuration</summary>
+
+Linux
+
+```sh
+systemctl --user disable --now rhumbline.service
+rm -f "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/rhumbline.service" "$HOME/.local/bin/rhumbline"
+systemctl --user daemon-reload
+```
+
+macOS
+
+```sh
+launchctl bootout "gui/$(id -u)/com.github.kamysh.rhumbline"
+rm -f "$HOME/Library/LaunchAgents/com.github.kamysh.rhumbline.plist" "$HOME/.local/bin/rhumbline"
+```
+
+</details>
+
+## Emacs with gptel
 
 With gptel installed and curl enabled, evaluate this in Emacs and run
 `M-x gptel`.
@@ -145,10 +209,10 @@ key = "/home/alice/.config/rhumbline/key.pem"
 path = "/home/alice/.local/run/rhumbline/agent.sock"
 ```
 
-With `RHUMBLINE_TOKEN` set for TCP, run the configured listeners together.
+For manual testing, stop the service first and set `RHUMBLINE_TOKEN` for TCP.
 
 ```sh
-./result/bin/rhumbline
+rhumbline
 ```
 
 HTTP and HTTPS bind to `127.0.0.1`. Each port is an integer from 0 to
@@ -169,9 +233,10 @@ alongside either table to keep it.
 Supplying a port, `--https` or `--socket` on the command line selects just
 that listener for the run. Other configuration settings still apply.
 
-## Build and run
+## Run with a specific listener
 
-Install and sign in to Claude Code separately. Start Rhumbline from the
+Stop the background service first and add `~/.local/bin` to your `PATH`.
+Start Rhumbline from the
 directory where Claude should work. The examples below select a single
 listener from the command line.
 
@@ -182,10 +247,9 @@ has mode `0600`. Rhumbline checks the connecting user's ID, so requests from
 your account need no bearer token. This mode opens no TCP port.
 
 ```sh
-nix build
 mkdir -p -m 700 "$HOME/.local/run/rhumbline"
 socket="$HOME/.local/run/rhumbline/agent.sock"
-./result/bin/rhumbline --socket "$socket" &
+rhumbline --socket "$socket" &
 server=$!
 curl --unix-socket "$socket" --no-buffer --fail-with-body \
   http://localhost/turn --data-binary 'Summarize this project.'
@@ -207,13 +271,12 @@ For a local test, use OpenSSL 3 to generate a one-day certificate in a
 private temporary directory. Pass it to curl as the trust anchor.
 
 ```sh
-nix build
 certdir=$(mktemp -d)
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -noenc \
   -days 1 -subj /CN=localhost -addext subjectAltName=IP:127.0.0.1 \
   -keyout "$certdir/key.pem" -out "$certdir/cert.pem"
 export RHUMBLINE_TOKEN="$(openssl rand -hex 32)"
-./result/bin/rhumbline \
+rhumbline \
   --https "$certdir/cert.pem" "$certdir/key.pem" 3457 &
 server=$!
 curl --no-buffer --fail-with-body --cacert "$certdir/cert.pem" \
@@ -230,9 +293,8 @@ A holder of the local bearer token can start agent turns in the server's
 working directory. Keep the token private.
 
 ```sh
-nix build
 export RHUMBLINE_TOKEN="$(openssl rand -hex 32)"
-./result/bin/rhumbline 3456 &
+rhumbline 3456 &
 server=$!
 ```
 
@@ -366,10 +428,9 @@ curl, temporary test certificates and a disposable mock CLI.
 
 ## Standalone builds
 
-[GitHub Actions](https://github.com/kamysh/rhumbline/actions/workflows/static.yml) builds standalone binaries
-for x86-64 Linux, ARM64 Linux and Apple Silicon macOS. Download the artifact
-for your platform from a successful run, unzip it and extract the tarball
-to preserve executable permissions.
+Pushing a version tag such as `v0.1.0` runs [GitHub Actions](https://github.com/kamysh/rhumbline/actions/workflows/static.yml)
+and publishes all three archives, checksums and the installer to
+[GitHub Releases](https://github.com/kamysh/rhumbline/releases).
 
 Build for the current machine and test the resulting executable:
 
