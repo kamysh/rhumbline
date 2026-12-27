@@ -447,15 +447,43 @@ nix build .#source
 nix develop -c bash tests/bridge.sh ./result/bin/rhumbline
 ```
 
-The flake checks startup and Unix socket behavior and type-checks
-[the Agda model](spec/Turn.agda).
-The model proves byte accounting, overflow cancellation, and closed-state
-behavior, plus exclusive session ownership and rejection of stale disconnects.
-It also models matching tool results and ordering Messages stream events.
-The Pony implementation shares request handling across all three transports.
-C helpers handle Unix socket operations and OpenSSL memory buffers.
-The Bash integration suite exercises HTTP, HTTPS and Unix sockets with
-curl, temporary test certificates and a disposable mock CLI.
+### Behavioral specification and conformance
+
+Run `nix flake check` to type-check [Rhumbline.agda](spec/Rhumbline.agda)
+and its imports in safe mode, run the Unix integration suite, check startup
+and static linkage, and compare the source executable with Agda. To run
+the comparisons against the release build separately, use
+
+```sh
+nix build .#static --out-link result-static
+nix develop -c python3 tests/conformance.py ./result-static/bin/rhumbline spec/Rhumbline.agda
+```
+
+[The conformance runner](tests/conformance.py) sends requests to a private
+Unix listener with a disposable CLI. It asks Agda to normalize expressions
+for the corresponding inputs. It fails on a mismatch, an incomplete set of
+answers, or a model that does not check. It uses process identities to
+observe worker reuse and checks that the same worker receives a client's
+tool result. [The transport suite](tests/bridge.sh) also runs over HTTP
+and HTTPS with temporary certificates.
+
+| Implementation | Model and laws | Observable checks |
+|---|---|---|
+| Settings, executable lookup, server and native settings reader | [Admission](spec/Admission.agda), [Protocol](spec/Protocol.agda), [Turn](spec/Turn.agda) — timeout inheritance, limits, listener selection, shutdown, executable precedence | Config ranges, default paths, startup failures, mixed listeners |
+| HTTP client, TLS and Unix transports | [Admission](spec/Admission.agda), [Rhumbline](spec/Rhumbline.agda) — first error, exact lengths, single dispatch, handshake and peer admission, drain and unlink | Raw headers, TLS versions, authentication, private paths and cleanup |
+| Legacy turn and sessions | [Turn](spec/Turn.agda), [Runtime](spec/Runtime.agda), [Protocol](spec/Protocol.agda) — byte conservation, overflow, UUID scope, ownership until exit and stale events | Resume, concurrent turns, disconnect, truncated streams and output limits |
+| Messages, CLI control, tool relay | [Messages](spec/Messages.agda), [Protocol](spec/Protocol.agda) — accepted histories close every call, schema choice, per-ID delivery and both arrival orders | Missing, duplicate and reordered results, tool choice and a live SDK exchange |
+| Worker pool and deadlines | [Runtime](spec/Runtime.agda), [Rhumbline](spec/Rhumbline.agda) — first eligible worker, capacity, lease and timer identity, progress, expiry and retirement | PID reuse, concurrency, 503, 504 and idle expiry |
+| Response and cache | [Messages](spec/Messages.agda), [Runtime](spec/Runtime.agda), [Rhumbline](spec/Rhumbline.agda) — indexed blocks, terminal states, abort routing, final usage, listener isolation and 256-entry recency bound | JSON, SSE, malformed sequences, tool fragments, TTL totals and conversation counters |
+
+The model works at the level of decoded protocol events. JSON, TOML,
+HTTP tokenization, OpenSSL, OS calls, process scheduling and the external
+CLI supply values or failure events. String identities stand for equality
+of the corresponding normalized bytes. Counters use mathematical naturals
+within the range of the implementation, and cache fractions use exact
+numerators and denominators before floating-point conversion. The Agda
+proofs quantify over model inputs. Executable comparisons sample the link
+to Pony and C and do not establish a source-level refinement proof.
 
 ## Standalone builds
 

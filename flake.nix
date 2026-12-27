@@ -54,7 +54,7 @@
           cpu = if stdenv.hostPlatform.isx86_64 then "x86-64" else "generic";
         in stdenv.mkDerivation {
           pname = "rhumbline";
-          version = "0.1.3";
+          version = "0.1.4";
           src = ./src;
           nativeBuildInputs = [ ponyc ];
           buildInputs = [ tls ] ++ lib.optional linuxStatic pkgs.glibc.static;
@@ -118,7 +118,7 @@
       });
       devShells = forAll (pkgs: {
         default = pkgs.mkShell {
-          packages = with pkgs; [ ponyc agda curl openssl jq ];
+          packages = with pkgs; [ ponyc agda curl openssl jq python3 ];
         };
       });
       checks = forAll (pkgs: {
@@ -127,10 +127,11 @@
           bash ${./tests/bridge.sh} ${package pkgs false}/bin/rhumbline unix
           touch "$out"
         '';
-        spec = pkgs.runCommand "check-turn" { nativeBuildInputs = [ pkgs.agda ]; } ''
+        spec = pkgs.runCommand "check-rhumbline" { nativeBuildInputs = [ pkgs.agda pkgs.python3 ]; } ''
           export HOME=$TMPDIR
-          cp ${./spec/Turn.agda} Turn.agda
-          agda --no-libraries --safe Turn.agda
+          cp ${./spec}/*.agda .
+          agda --no-libraries --safe Rhumbline.agda
+          python3 ${./tests/conformance.py} ${package pkgs false}/bin/rhumbline Rhumbline.agda
           touch "$out"
         '';
         startup = pkgs.runCommand "check-startup" { } ''
