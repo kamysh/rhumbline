@@ -17,6 +17,28 @@
       forAll = f: eachSystem (system:
         let source = if system == "x86_64-darwin" then intel-darwin else nixpkgs;
         in f source.legacyPackages.${system});
+      binaryPackage = pkgs:
+        let
+          system = pkgs.stdenv.hostPlatform.system;
+          release = builtins.fromJSON (builtins.readFile ./release.json);
+          hash = release.hashes.${system} or
+            (throw "Rhumbline v${release.version} has no precompiled binary for ${system}");
+        in pkgs.stdenvNoCC.mkDerivation {
+          pname = "rhumbline";
+          inherit (release) version;
+          src = pkgs.fetchurl {
+            url = "https://github.com/kamysh/rhumbline/releases/download/v${release.version}/rhumbline-${system}.tar.gz";
+            inherit hash;
+          };
+          sourceRoot = ".";
+          dontBuild = true;
+          dontFixup = true;
+          installPhase = ''
+            install -Dm755 rhumbline "$out/bin/rhumbline"
+          '';
+          meta.mainProgram = "rhumbline";
+          meta.license = pkgs.lib.licenses.mit;
+        };
       package = pkgs: static:
         let
           inherit (pkgs) lib stdenv;
@@ -32,7 +54,7 @@
           cpu = if stdenv.hostPlatform.isx86_64 then "x86-64" else "generic";
         in stdenv.mkDerivation {
           pname = "rhumbline";
-          version = "0.1.1";
+          version = "0.1.2";
           src = ./src;
           nativeBuildInputs = [ ponyc ];
           buildInputs = [ tls ] ++ lib.optional linuxStatic pkgs.glibc.static;
@@ -89,7 +111,9 @@
     in {
       homeModules.default = import ./home-module.nix self;
       packages = forAll (pkgs: {
-        default = package pkgs false;
+        default = binaryPackage pkgs;
+        binary = binaryPackage pkgs;
+        source = package pkgs false;
         static = package pkgs true;
       });
       devShells = forAll (pkgs: {

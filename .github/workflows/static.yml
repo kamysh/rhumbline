@@ -21,6 +21,8 @@ jobs:
             runner: ubuntu-24.04-arm
           - system: aarch64-darwin
             runner: macos-26
+          - system: x86_64-darwin
+            runner: macos-15-intel
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
@@ -60,6 +62,24 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sha256sum rhumbline-{x86_64-linux,aarch64-linux,aarch64-darwin}.tar.gz > SHA256SUMS
+          sha256sum rhumbline-{x86_64-linux,aarch64-linux,aarch64-darwin,x86_64-darwin}.tar.gz > SHA256SUMS
+          python3 .github/release-manifest.py "$GITHUB_REF_NAME" < SHA256SUMS > release.json
           gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes \
             install.sh SHA256SUMS rhumbline-*.tar.gz
+      - name: Pin the published binaries on the default branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          endpoint="repos/$GITHUB_REPOSITORY/contents/release.json"
+          current=$(gh api "$endpoint" -X GET -f ref="$BRANCH")
+          previous=$(jq -r .content <<< "$current" | base64 -d | jq -r .version)
+          version=${GITHUB_REF_NAME#v}
+          if [[ $(printf '%s\n' "$previous" "$version" | sort -V | tail -1) != "$version" ]]; then
+            echo "Keeping newer release $previous"
+            exit 0
+          fi
+          gh api "$endpoint" -X PUT -f branch="$BRANCH" \
+            -f sha="$(jq -r .sha <<< "$current")" \
+            -f message="Pin Rhumbline binaries for $GITHUB_REF_NAME" \
+            -f content="$(base64 -w0 release.json)"

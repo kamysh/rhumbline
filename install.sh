@@ -4,8 +4,9 @@ set -eu
 case "$(uname -s)-$(uname -m)" in
   Linux-x86_64) system=x86_64-linux ;;
   Linux-aarch64|Linux-arm64) system=aarch64-linux ;;
+  Darwin-x86_64) system=x86_64-darwin ;;
   Darwin-arm64) system=aarch64-darwin ;;
-  *) echo "Rhumbline requires Linux (x86-64 or ARM64) or Apple Silicon macOS." >&2; exit 1 ;;
+  *) echo "Rhumbline requires Linux or macOS (x86-64 or ARM64)." >&2; exit 1 ;;
 esac
 
 fail() { echo "$*" >&2; exit 1; }

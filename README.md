@@ -9,7 +9,8 @@ Claude Code session with CLI-managed tools and history.
 
 Rhumbline runs in the background under your account and starts automatically
 when you log in. It supports Linux with systemd (x86-64 or ARM64) and
-Apple Silicon macOS (launchd).
+macOS (launchd, Apple Silicon or Intel). Intel macOS requires a release
+with an `x86_64-darwin` archive (absent in v0.1.1).
 
 1. Install [Claude Code](https://claude.com/product/claude-code). Run `claude`
    in a terminal, sign in, then exit Claude Code.
@@ -54,6 +55,12 @@ rhumbline.homeModules.default
   };
 })
 ```
+
+Home Manager and `nix build` use the precompiled release pinned in
+[`release.json`](release.json). Nix verifies the archive hash for your platform.
+Run `nix flake update rhumbline` in the consuming flake to pick up a new pin.
+If the archive is missing, evaluation fails. To build from source explicitly,
+set `services.rhumbline.package = rhumbline.packages.${pkgs.stdenv.hostPlatform.system}.source;`.
 
 Use a package set that permits Claude Code's unfree license. Apply your
 configuration and run the connection check above. Home Manager manages
@@ -436,7 +443,7 @@ bridge and cannot determine subscription charges.
 
 ```sh
 nix flake check
-nix build
+nix build .#source
 nix develop -c bash tests/bridge.sh ./result/bin/rhumbline
 ```
 
@@ -453,8 +460,13 @@ curl, temporary test certificates and a disposable mock CLI.
 ## Standalone builds
 
 Pushing a version tag such as `v0.1.0` runs [GitHub Actions](https://github.com/kamysh/rhumbline/actions/workflows/static.yml)
-and publishes all three archives, checksums and the installer to
+and publishes all four archives, checksums and the installer to
 [GitHub Releases](https://github.com/kamysh/rhumbline/releases).
+
+After publication, the workflow commits the version and archive hashes to
+`release.json` on the default branch. Consumers should track that branch
+because the release tag predates this commit. Both `.#binary` and `.#default`
+use the manifest. The `.#source` and `.#static` builds are independent of it.
 
 Build for the current machine and test the resulting executable:
 
