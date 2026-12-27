@@ -19,14 +19,20 @@
         in f source.legacyPackages.${system});
       package = pkgs: static:
         let
-          inherit (pkgs) lib ponyc stdenv;
+          inherit (pkgs) lib stdenv;
+          # Upstream Apple Silicon binaries require macOS 26. Keep the
+          # source compiler for normal macOS builds on earlier systems.
+          binaryCompiler = stdenv.hostPlatform.isAarch64 && (static || stdenv.hostPlatform.isLinux);
+          ponyc = if binaryCompiler then pkgs.callPackage ./arm-ponyc.nix { } else pkgs.ponyc;
+          ponyRoot = if binaryCompiler then "${ponyc}" else "${ponyc}/lib/pony/${ponyc.version}";
+          runtime = if binaryCompiler then "armv8-a" else "native";
           toml = "${pkgs.tomlc17.src}/src";
           tls = pkgs.openssl.override { static = true; };
           linuxStatic = static && stdenv.hostPlatform.isLinux;
           cpu = if stdenv.hostPlatform.isx86_64 then "x86-64" else "generic";
         in stdenv.mkDerivation {
           pname = "rhumbline";
-          version = "0.1.0";
+          version = "0.1.1";
           src = ./src;
           nativeBuildInputs = [ ponyc ];
           buildInputs = [ tls ] ++ lib.optional linuxStatic pkgs.glibc.static;
@@ -36,7 +42,7 @@
             # In both pinned Pony releases ProcessMonitor waits for all three
             # pipes, including the parent's open input pipe, after child exit.
             # For duplex workers, initiate waitpid once both output pipes close.
-            cp -R ${ponyc}/lib/pony/${ponyc.version}/packages/process duplex
+            cp -R ${ponyRoot}/packages/process duplex
             chmod -R u+w duplex
             substituteInPlace duplex/process_monitor.pony \
               --replace-fail 'if _stdin.is_closed() and' 'if'
@@ -52,14 +58,13 @@
             "$AR" rcs librhumbssl.a tls.o
             ln -s ${lib.getLib tls}/lib/libcrypto.a librhumbcrypto.a
             ln -s ${lib.getLib tls}/lib/libssl.a librhumbopenssl.a
-          '' + (if linuxStatic then ''
-            # ponyc's built-in --static linker targets musl. Use the native
-            # toolchain for the glibc-built Pony runtime shipped by Nixpkgs.
+          '' + (if linuxStatic || binaryCompiler then ''
+            # Use the native linker for glibc and the upstream ARM runtimes.
             ponyc --cpu=${cpu} --features="" --pass=obj --bin-name rhumbline .
-            "$CC" -static -o rhumbline rhumbline.o librhumbunix.a \
+            "$CC" ${lib.optionalString linuxStatic "-static"} -o rhumbline rhumbline.o librhumbunix.a \
               librhumbssl.a librhumbopenssl.a librhumbcrypto.a \
-              ${ponyc}/lib/pony/${ponyc.version}/lib/native/libponyrt.a \
-              -latomic -lpthread -ldl -lm -lrt
+              ${ponyRoot}/lib/${runtime}/libponyrt.a \
+              ${if stdenv.hostPlatform.isLinux then "-latomic -lpthread -ldl -lm -lrt" else "-framework Security -framework CoreFoundation"}
           '' else ''
             ponyc -p "$PWD" ${lib.optionalString static "--cpu=${cpu} --features=''"} --bin-name rhumbline .
           '');
