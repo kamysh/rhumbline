@@ -23,12 +23,18 @@ jobs:
             runner: macos-26
           - system: x86_64-darwin
             runner: macos-15-intel
+            # Nix 2.36 no longer ships an Intel macOS installer.
+            install_url: https://releases.nixos.org/nix/nix-2.35.6/install
+            install_sha256: 6f7bf206efb54cd4941fb274930dbc74fdfc16fcb06757ef261c8d7d69cfd60e
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: cachix/install-nix-action@v32
+        with:
+          install_url: ${{ matrix.install_url }}
+          install_sha256: ${{ matrix.install_sha256 }}
       - name: Build and check linkage
         run: nix build -L --no-update-lock-file .#packages.${{ matrix.system }}.static
       - name: Verify the executable starts
