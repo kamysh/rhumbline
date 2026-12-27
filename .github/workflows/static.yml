@@ -1,0 +1,39 @@
+name: Static builds
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.system }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: x86_64-linux
+            runner: ubuntu-24.04
+          - system: aarch64-linux
+            runner: ubuntu-24.04-arm
+          - system: aarch64-darwin
+            runner: macos-15
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@v32
+      - name: Build and check linkage
+        run: nix build -L --no-update-lock-file .#packages.${{ matrix.system }}.static
+      - name: Preserve executable permissions
+        run: tar -czf rhumbline-${{ matrix.system }}.tar.gz -C result/bin rhumbline
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rhumbline-${{ matrix.system }}
+          path: rhumbline-${{ matrix.system }}.tar.gz
+          if-no-files-found: error

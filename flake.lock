@@ -1,0 +1,44 @@
+{
+  "nodes": {
+    "intel-darwin": {
+      "locked": {
+        "lastModified": 1798067562,
+        "narHash": "sha256-A6OQcR0uixYqRPYj4NhukmyBaryzfQWWkq9LRHEUMyI=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "90465a9eff07498f9617c2a97f2a048a421ea0e7",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "90465a9eff07498f9617c2a97f2a048a421ea0e7",
+        "type": "github"
+      }
+    },
+    "nixpkgs": {
+      "locked": {
+        "lastModified": 1797808816,
+        "narHash": "sha256-vJFigjmXHH8iHNqF5rExgZeRZktXNgyxaGLo+jFnY28=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "1fbe61b5b2777efca71359c92e61e1a638760997",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "1fbe61b5b2777efca71359c92e61e1a638760997",
+        "type": "github"
+      }
+    },
+    "root": {
+      "inputs": {
+        "intel-darwin": "intel-darwin",
+        "nixpkgs": "nixpkgs"
+      }
+    }
+  },
+  "root": "root",
+  "version": 7
+}

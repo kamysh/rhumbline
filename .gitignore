@@ -1,0 +1,5 @@
+/result
+/result-static
+/.direnv/
+/build/
+*.agdai

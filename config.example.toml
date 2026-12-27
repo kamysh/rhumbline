@@ -1,0 +1,22 @@
+# Omit claude to search PATH. Set it before any table headers.
+# claude = "/absolute/path/to/claude"
+max_workers = 16
+
+[timeouts]
+idle = "1h"
+request = "5m"
+tool = "1h"
+read = "30s"
+
+# The default path is $HOME/.local/run/rhumbline/agent.sock.
+[unix]
+# path = "/absolute/private/directory/agent.sock"
+
+# TCP listeners are opt-in and require RHUMBLINE_TOKEN.
+# [http]
+# port = 3456
+
+# [https]
+# port = 3457
+# cert = "/absolute/path/to/cert.pem"
+# key = "/absolute/path/to/key.pem"
