@@ -32,7 +32,7 @@ actor UnixListener is AsioEventNotify
     inode = ino
     if fd < 0 then
       config.env.err.print("Cannot bind " + config.socket_path +
-        ". Use an unused socket path in a private directory you own (0700).")
+        ". Check for a live listener or a conflicting file in the private directory (0700).")
       server.failed()
       return
     end
@@ -72,8 +72,8 @@ actor UnixListener is AsioEventNotify
     if stopped or (fd < 0) then return end
     stopped = true
     if not listener.is_null() then @pony_asio_event_unsubscribe(listener) end
-    @close(fd)
     @rh_unlink(config.socket_path.cstring(), device, inode)
+    @close(fd)
     for client in clients.values() do client.stop() end
 
 actor UnixConnection is (Connection & AsioEventNotify)

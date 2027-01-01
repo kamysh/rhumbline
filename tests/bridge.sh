@@ -6,8 +6,15 @@ if [[ $# == 1 ]]; then
   exec bash "$0" "$1" unix
 fi
 tmp=$(mktemp -d)
-trap 'if [[ -n $server ]]; then kill "$server" 2>/dev/null || true; fi; rm -rf "$tmp"' EXIT
 server=
+contender_pid=
+cleanup() {
+  for pid in "$server" "$contender_pid"; do
+    if [[ -n $pid ]]; then kill "$pid" 2>/dev/null || true; fi
+  done
+  rm -rf "$tmp"
+}
+trap cleanup EXIT
 echo "#!$BASH" > "$tmp/claude"
 cat >> "$tmp/claude" <<'CLI'
 set -eu
@@ -155,11 +162,26 @@ done
 if [[ $2 == unix ]]; then
   unset RHUMBLINE_TOKEN
   socket=$tmp/bridge.sock
+  mkfifo "$tmp/ready"
+  expect_bind_failure() {
+    local line code=0
+    "$1" "$tmp/claude" --socket "$socket" > "$tmp/ready" 2>&1 &
+    contender_pid=$!
+    read -r line < "$tmp/ready"
+    [[ $line == "Cannot bind $socket."* ]]
+    wait "$contender_pid" || code=$?
+    contender_pid=
+    [[ $code == 1 ]]
+  }
   mkdir -m 755 "$tmp/shared"
   if "$1" "$tmp/claude" --socket "$tmp/shared/private.sock" 2>/dev/null; then exit 1; fi
   echo keep > "$socket"
-  if "$1" "$tmp/claude" --socket "$socket" 2>/dev/null; then exit 1; fi
+  expect_bind_failure "$1"
   [[ $(cat "$socket") == keep ]]
+  rm "$socket"
+  ln -s "$tmp/missing" "$socket"
+  expect_bind_failure "$1"
+  [[ -L $socket && $(readlink "$socket") == "$tmp/missing" ]]
   rm "$socket"
   printf '\n[unix]\npath = "%s"\n' "$socket" >> "$cfg"
   "$1" "$tmp/claude" > "$tmp/listen" &
@@ -185,7 +207,7 @@ done
 client=(curl -q --noproxy '*' -sS --max-time 8 -N)
 if [[ $2 == unix ]]; then
   [[ -S $socket && $(find "$socket" -perm 0600) == "$socket" ]]
-  if "$1" "$tmp/claude" --socket "$socket" 2>/dev/null; then exit 1; fi
+  expect_bind_failure "$1"
   client+=(--unix-socket "$socket" http://localhost/turn)
 else
   url=$(awk '/^Listening on / {print $3}' "$tmp/listen")
@@ -369,13 +391,75 @@ if [[ $2 == unix ]]; then
   server=
   [[ ! -e $socket ]]
 
-  # Shutdown must leave a replacement at the same path alone.
-  PATH="$tmp:$PATH" "$1" --socket "$socket" > "$tmp/restart" &
+  # SIGKILL leaves the socket behind. The next start must recover it
+  # without an operator removing the path or a supervisor restarting it.
+  "$1" "$tmp/claude" --socket "$socket" > "$tmp/ready" &
   server=$!
-  for attempt in {1..150}; do
-    if grep -q '^Listening on ' "$tmp/restart"; then break; fi
-    sleep 0.02
-  done
+  read -r line < "$tmp/ready"
+  [[ $line == "Listening on unix:$socket" ]]
+  kill -KILL "$server"
+  code=0
+  wait "$server" || code=$?
+  server=
+  [[ $code == 137 && -S $socket ]]
+  "$1" "$tmp/claude" --socket "$socket" > "$tmp/ready" &
+  server=$!
+  read -r line < "$tmp/ready"
+  [[ $line == "Listening on unix:$socket" ]]
+  [[ $("${client[@]}" -d recovered) == recovered ]]
+  kill -KILL "$server"
+  code=0
+  wait "$server" || code=$?
+  server=
+  [[ $code == 137 && -S $socket ]]
+
+  # Even a refused connection cannot authorize removing a non-private
+  # socket or an inode that has another name.
+  chmod 0666 "$socket"
+  expect_bind_failure "$1"
+  [[ -S $socket ]]
+  chmod 0600 "$socket"
+  ln "$socket" "$tmp/alias"
+  expect_bind_failure "$1"
+  [[ $socket -ef $tmp/alias ]]
+  rm "$tmp/alias"
+
+  # Release two contenders together. Read each startup outcome directly,
+  # including when both incorrectly report success.
+  mkfifo "$tmp/go1" "$tmp/go2" "$tmp/first" "$tmp/second"
+  contender() {
+    read -r < "$2"
+    exec "$1" "$tmp/claude" --socket "$socket"
+  }
+  contender "$1" "$tmp/go1" > "$tmp/first" 2>&1 &
+  server=$!
+  contender "$1" "$tmp/go2" > "$tmp/second" 2>&1 &
+  contender_pid=$!
+  exec 7< "$tmp/first" 8< "$tmp/second"
+  exec 5> "$tmp/go1" 6> "$tmp/go2"
+  echo >&5
+  echo >&6
+  exec 5>&- 6>&-
+  read -r first <&7
+  read -r second <&8
+  exec 7<&- 8<&-
+  if [[ $second == "Listening on unix:$socket" ]]; then
+    loser=$server
+    server=$contender_pid
+    contender_pid=$loser
+    failure=$first
+  else
+    [[ $first == "Listening on unix:$socket" ]]
+    failure=$second
+  fi
+  [[ $failure == "Cannot bind $socket."* ]]
+  code=0
+  wait "$contender_pid" || code=$?
+  contender_pid=
+  [[ $code == 1 ]]
+  [[ $("${client[@]}" -d winner) == winner ]]
+
+  # Shutdown must leave a replacement at the same path alone.
   [[ -S $socket ]]
   mv "$socket" "$tmp/old.sock"
   echo keep > "$socket"

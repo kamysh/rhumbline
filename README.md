@@ -273,7 +273,7 @@ listener from the command line.
 
 ### Unix domain socket
 
-Use an absolute, unused path inside a private directory you own. The socket
+Reserve an absolute path for Rhumbline inside a private directory you own. The socket
 has mode `0600`. Rhumbline checks the connecting user's ID, so requests from
 your account need no bearer token. This mode opens no TCP port.
 
@@ -288,8 +288,17 @@ kill "$server"
 wait "$server"
 ```
 
-SIGINT and SIGTERM remove the socket. Startup refuses to replace an existing
-path. After a crash, check for a running server before removing a stale socket.
+SIGINT and SIGTERM remove the listener's own socket. After a crash or reboot,
+start Rhumbline normally. It reclaims a single-link socket owned by your user
+with mode `0600` only if a nonblocking connection returns `ECONNREFUSED` and
+the device and inode still match. A live listener, an inconclusive probe,
+a symlink or a regular file prevents startup.
+
+Rhumbline locks the private directory from the path check through `listen`,
+so two starting instances cannot mistake each other for a crashed listener.
+The lock is advisory. Keep this path dedicated to Rhumbline. Other software
+that ignores the lock could be between `bind` and `listen` or replace the
+path during recovery.
 
 ### Loopback HTTPS
 

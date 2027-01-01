@@ -103,6 +103,31 @@ replacement-safe true d i d′ i′ diff with d == d′
 ... | false = refl
 ... | true = diff
 
+-- The private directory lock covers discovery through listen. Eligibility
+-- requires a private socket owned by this user at the reserved endpoint.
+-- Only ECONNREFUSED counts as refusal. Recheck identity after probing.
+data SocketProbe : Set where
+  connected connectionRefused uncertain : SocketProbe
+
+reclaim : Bool → Bool → SocketProbe → Nat → Nat → Nat → Nat → Bool
+reclaim true true connectionRefused d i d′ i′ = unlink true d i d′ i′
+reclaim _ _ _ _ _ _ _ = false
+
+reclaim-requires-refusal : ∀ lock eligible probe d i d′ i′ →
+  reclaim lock eligible probe d i d′ i′ ≡ true → probe ≡ connectionRefused
+reclaim-requires-refusal false _ _ _ _ _ _ ()
+reclaim-requires-refusal true false _ _ _ _ _ ()
+reclaim-requires-refusal true true connected _ _ _ _ ()
+reclaim-requires-refusal true true uncertain _ _ _ _ ()
+reclaim-requires-refusal true true connectionRefused _ _ _ _ _ = refl
+
+reclaim-preserves-replacement : ∀ d i d′ i′ → (i == i′) ≡ false →
+  reclaim true true connectionRefused d i d′ i′ ≡ false
+reclaim-preserves-replacement = replacement-safe true
+
+reclaim-stale : ∀ d i → reclaim true true connectionRefused d i d i ≡ true
+reclaim-stale d i rewrite same-owner d | same-owner i = refl
+
 data Route : Set where
   legacy messages stats : Route
 

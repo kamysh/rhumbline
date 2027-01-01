@@ -3,6 +3,7 @@
 #include <fcntl.h>
 #include <stdint.h>
 #include <string.h>
+#include <sys/file.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
@@ -18,12 +19,35 @@ static int nonblocking(int fd) {
     return fd;
 }
 
-// Never remove a pre-existing path, or a file that replaced our socket.
+// Shutdown only removes the socket that this listener bound.
 void rh_unlink(const char *path, uint64_t device, uint64_t inode) {
     struct stat st;
     if (lstat(path, &st) == 0 && S_ISSOCK(st.st_mode) &&
         st.st_dev == device && st.st_ino == inode)
         unlink(path);
+}
+
+static int private_socket(const struct stat *st) {
+    return S_ISSOCK(st->st_mode) && st->st_uid == geteuid() &&
+        (st->st_mode & 0777) == 0600 && st->st_nlink == 1;
+}
+
+// Called under the startup lock. A full backlog, permission failure or
+// pending connection is not evidence that the listener has gone away.
+static int prepare_path(int dir, const char *name, struct sockaddr_un *addr) {
+    struct stat before, after;
+    if (fstatat(dir, name, &before, AT_SYMLINK_NOFOLLOW) < 0)
+        return errno == ENOENT;
+    if (!private_socket(&before)) return 0;
+    int probe = nonblocking(socket(AF_UNIX, SOCK_STREAM, 0));
+    if (probe < 0) return 0;
+    int refused = connect(probe, (struct sockaddr *)addr, sizeof(*addr)) < 0 &&
+        errno == ECONNREFUSED;
+    close(probe);
+    return refused && fstatat(dir, name, &after, AT_SYMLINK_NOFOLLOW) == 0 &&
+        private_socket(&after) &&
+        before.st_dev == after.st_dev && before.st_ino == after.st_ino &&
+        unlinkat(dir, name, 0) == 0;
 }
 
 int rh_listen(const char *path, uint64_t *device, uint64_t *inode) {
@@ -33,27 +57,35 @@ int rh_listen(const char *path, uint64_t *device, uint64_t *inode) {
     memcpy(addr.sun_path, path, len + 1);
     char *sep = strrchr(addr.sun_path, '/');
     *sep = '\0';
-    struct stat st;
-    if (stat(addr.sun_path, &st) < 0 || !S_ISDIR(st.st_mode) ||
-        st.st_uid != geteuid() || (st.st_mode & 077)) return -1;
+    int dir = open(addr.sun_path, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (dir < 0) return -1;
     *sep = '/';
 #ifdef __APPLE__
     addr.sun_len = sizeof(addr);
 #endif
-    int fd = nonblocking(socket(AF_UNIX, SOCK_STREAM, 0));
-    if (fd < 0) return -1;
-    if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) < 0 ||
-        lstat(path, &st) < 0 || !S_ISSOCK(st.st_mode)) {
-        close(fd);
-        return -1;
-    }
+    // A freshly bound socket can refuse connections until listen succeeds.
+    // Serialize this interval without leaving a lock file after a crash.
+    struct stat st;
+    int fd = -1;
+    if (fstat(dir, &st) < 0 || st.st_uid != geteuid() || (st.st_mode & 077) ||
+        flock(dir, LOCK_EX) < 0) goto done;
+    fd = nonblocking(socket(AF_UNIX, SOCK_STREAM, 0));
+    if (fd < 0) goto done;
+    if (!prepare_path(dir, sep + 1, &addr) ||
+        bind(fd, (struct sockaddr *)&addr, sizeof(addr)) < 0 ||
+        lstat(path, &st) < 0 || !S_ISSOCK(st.st_mode)) goto fail;
     *device = st.st_dev;
     *inode = st.st_ino;
     if (chmod(path, 0600) < 0 || listen(fd, 16) < 0) {
         rh_unlink(path, *device, *inode);
-        close(fd);
-        return -1;
+        goto fail;
     }
+    goto done;
+fail:
+    close(fd);
+    fd = -1;
+done:
+    close(dir);
     return fd;
 }
 
