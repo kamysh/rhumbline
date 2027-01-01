@@ -54,7 +54,7 @@
           cpu = if stdenv.hostPlatform.isx86_64 then "x86-64" else "generic";
         in stdenv.mkDerivation {
           pname = "rhumbline";
-          version = "0.1.4";
+          version = "0.1.5";
           src = ./src;
           nativeBuildInputs = [ ponyc ];
           buildInputs = [ tls ] ++ lib.optional linuxStatic pkgs.glibc.static;
